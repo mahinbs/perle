@@ -509,11 +509,49 @@ export async function searchAPIStream(
   let buffer = '';
   let currentEvent = '';
 
+  // Watchdog: some mobile networks (and intermediate proxies) silently drop
+  // an idle connection instead of sending a clean close — `reader.read()`
+  // then just hangs forever with no error. From the user's side this shows
+  // up as an answer that gets "stuck" partway through and never finishes,
+  // with no way to recover short of force-closing the app. The backend now
+  // sends a heartbeat comment every 15s (see /api/stream), so a real gap of
+  // this long means the connection is actually dead — abort and surface a
+  // normal, recoverable error instead of hanging.
+  const STREAM_IDLE_TIMEOUT_MS = 45000;
+  const readWithTimeout = (): Promise<ReadableStreamReadResult<Uint8Array>> =>
+    new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        reject(new Error('STREAM_STALLED'));
+      }, STREAM_IDLE_TIMEOUT_MS);
+      reader.read().then(
+        (result) => {
+          clearTimeout(timer);
+          resolve(result);
+        },
+        (err) => {
+          clearTimeout(timer);
+          reject(err);
+        },
+      );
+    });
+
   try {
     while (true) {
       if (signal?.aborted) break;
 
-      const { done, value } = await reader.read();
+      let done: boolean;
+      let value: Uint8Array | undefined;
+      try {
+        ({ done, value } = await readWithTimeout());
+      } catch (err: any) {
+        if (signal?.aborted) break;
+        if (err?.message === 'STREAM_STALLED') {
+          cancelReader();
+          callbacks.onError('Connection stalled — please try again.');
+          return;
+        }
+        throw err;
+      }
 
       if (done) break;
 

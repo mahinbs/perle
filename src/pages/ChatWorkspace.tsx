@@ -79,6 +79,13 @@ type ChatWorkspaceProps = {
   variant?: ChatWorkspaceVariant;
 };
 
+// Stable empty-array reference for optional AnswerCard props. Using `[]`
+// inline at the call site allocates a new array every render, which breaks
+// AnswerCard's prop-equality memoization for every historical exchange that
+// doesn't have suggested questions — defeating the whole point of memoizing
+// (see AnswerCard.tsx's areAnswerCardPropsEqual).
+const EMPTY_SUGGESTED_QUESTIONS: string[] = [];
+
 export function ChatWorkspace({ variant = "home" }: ChatWorkspaceProps) {
   const location = useLocation();
   const isAnalyzePage = variant === "analyze";
@@ -1435,7 +1442,7 @@ export function ChatWorkspace({ variant = "home" }: ChatWorkspaceProps) {
                   <AnswerCard
                     chunks={prevAnswer.chunks}
                     sources={prevAnswer.sources}
-                    suggestedQuestions={prevAnswer.suggestedQuestions || []}
+                    suggestedQuestions={prevAnswer.suggestedQuestions || EMPTY_SUGGESTED_QUESTIONS}
                     isLoading={false}
                     mode={prevAnswer.mode || mode}
                     query={prevAnswer.query}

@@ -576,7 +576,7 @@ const QUERY_TEXT_STYLE: React.CSSProperties = {
   borderRadius: "8px",
 };
 
-export const AnswerCard: React.FC<AnswerCardProps> = ({
+const AnswerCardImpl: React.FC<AnswerCardProps> = ({
   chunks = [],
   sources,
   isLoading,
@@ -2524,3 +2524,30 @@ export const AnswerCard: React.FC<AnswerCardProps> = ({
     </div>
   );
 };
+
+// Historical exchanges (every item in conversationHistory except the live one)
+// get re-passed the exact same data props on every parent re-render, but
+// ChatWorkspace recreates the onQueryEdit/onSearch callbacks inline on every
+// render. Without memoization, every one of those unchanged cards still runs
+// its full render (markdown/KaTeX parsing, citation regex, etc.) on every
+// streaming token tick (every 20ms) — the longer a conversation gets, the
+// more cards pay that cost on every tick, which is what shows up on phones as
+// the thread freezing/refusing to scroll, and over a long session as rising
+// memory/CPU pressure that can crash the app. Callback identity is ignored
+// here (functions are always "equal") since they're recreated by the caller
+// every render regardless of whether anything actually changed.
+function areAnswerCardPropsEqual(
+  prev: Readonly<AnswerCardProps>,
+  next: Readonly<AnswerCardProps>
+): boolean {
+  const keys = Object.keys(next) as (keyof AnswerCardProps)[];
+  for (const key of keys) {
+    const prevVal = prev[key];
+    const nextVal = next[key];
+    if (typeof prevVal === "function" && typeof nextVal === "function") continue;
+    if (prevVal !== nextVal) return false;
+  }
+  return true;
+}
+
+export const AnswerCard = React.memo(AnswerCardImpl, areAnswerCardPropsEqual);
