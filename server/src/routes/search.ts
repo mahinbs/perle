@@ -410,6 +410,19 @@ router.post('/stream', optionalAuth, uploadSearchFiles, async (req: AuthRequest,
   res.setHeader('X-Accel-Buffering', 'no'); // disable nginx buffering
   res.flushHeaders();
 
+  // Keep the connection alive through intermediate proxies and mobile carrier
+  // NATs during long silent gaps — e.g. Deep Research's 60-180s "thinking"
+  // phase before the first token/source arrives. Without any bytes flowing,
+  // nginx's proxy_read_timeout (or a mobile network idly dropping the
+  // connection) can silently kill the socket. The client never sees a clean
+  // error in that case — it just hangs, which is what shows up as an answer
+  // that gets "stuck" and never finishes. A comment line every 15s is
+  // invisible to the SSE parser (lines starting with ':' are ignored) but
+  // keeps the connection visibly alive end-to-end.
+  const heartbeat = setInterval(() => {
+    if (!res.writableEnded) res.write(': heartbeat\n\n');
+  }, 15000);
+
   const send = (event: string, data: object) => {
     if (!res.writableEnded) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
   };
@@ -504,6 +517,7 @@ router.post('/stream', optionalAuth, uploadSearchFiles, async (req: AuthRequest,
     console.error('Stream error:', error);
     send('error', { message: error.message || 'Streaming failed' });
   } finally {
+    clearInterval(heartbeat);
     if (!res.writableEnded) res.end();
   }
 
